@@ -74,6 +74,21 @@ describe('NewRequestPage', () => {
     expect(screen.getByLabelText('Building')).toBeDisabled()
   })
 
+  it('only accepts digits in the date boxes, up to the length of each part', async () => {
+    mockApi(LOCATIONS)
+    const user = userEvent.setup()
+    renderPage(<NewRequestPage />)
+    const start = within(screen.getByRole('group', { name: 'Requested start date and time' }))
+
+    await user.type(start.getByLabelText('Day'), 'ab2333')
+    await user.type(start.getByLabelText('Month'), '1-2/9')
+    await user.type(start.getByLabelText('Year'), '333333')
+
+    expect(start.getByLabelText('Day')).toHaveValue('23')
+    expect(start.getByLabelText('Month')).toHaveValue('12')
+    expect(start.getByLabelText('Year')).toHaveValue('3333')
+  })
+
   it('shows an error summary and inline errors when an empty form is submitted', async () => {
     const calls = mockApi(LOCATIONS)
     const user = userEvent.setup()
@@ -84,6 +99,7 @@ describe('NewRequestPage', () => {
     const summary = screen.getByRole('alert')
     expect(within(summary).getByRole('heading', { name: 'There is a problem' })).toBeInTheDocument()
     expect(within(summary).getByRole('link', { name: 'Enter a cost code' })).toBeInTheDocument()
+    expect(within(summary).getByRole('link', { name: 'Enter the requested start date and time' })).toBeInTheDocument()
     expect(within(summary).getByRole('link', { name: 'Confirm that you accept the terms and conditions' })).toBeInTheDocument()
     expect(summary).toHaveFocus()
     expect(screen.getByLabelText('Cost code')).toHaveAccessibleDescription(/Enter a cost code/)

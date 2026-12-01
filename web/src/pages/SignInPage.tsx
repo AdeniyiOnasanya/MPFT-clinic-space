@@ -1,13 +1,13 @@
-import {
-    type FormEvent,
-    useState,
-} from 'react';
+import { useState } from 'react';
 
+import { useForm } from 'react-hook-form';
 import {
     Navigate,
     useLocation,
     useNavigate,
 } from 'react-router';
+
+import { zodResolver } from '@hookform/resolvers/zod';
 
 import { toApiError } from '../api/client';
 import {
@@ -21,78 +21,71 @@ import {
 } from '../components/form/ErrorSummary';
 import { TextInput } from '../components/form/TextInput';
 import { PageHeading } from '../components/PageHeading';
+import {
+    signInSchema,
+    type SignInValues,
+} from '../lib/signInForm';
 
 export function SignInPage() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
   const [focusKey, setFocusKey] = useState(0)
-  const [busy, setBusy] = useState(false)
+  const { register, handleSubmit, setError, formState } = useForm<SignInValues>({
+    resolver: zodResolver(signInSchema),
+    defaultValues: { email: '', password: '' },
+    shouldFocusError: false,
+  })
+  const { errors, isSubmitting } = formState
 
   // Someone who is already signed in has no reason to be here.
-  if (user && !busy) return <Navigate to={homePath(user)} replace />
+  if (user && !isSubmitting) return <Navigate to={homePath(user)} replace />
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    const found: typeof errors = {}
-    if (!email.trim()) found.email = 'Enter your email address'
-    if (!password) found.password = 'Enter your password'
-    setErrors(found)
-    setFocusKey((key) => key + 1)
-    if (found.email || found.password) return
-
-    setBusy(true)
+  async function signIn(values: SignInValues) {
     try {
-      const signedIn = await login(email.trim(), password)
+      const signedIn = await login(values.email, values.password)
       // Go back to the page they first asked for (for example a link from an email), or their home page.
       const from = (location.state as { from?: string } | null)?.from
       navigate(from && from !== '/sign-in' ? from : homePath(signedIn), { replace: true })
     } catch (error) {
       const apiError = toApiError(error)
-      setErrors({
-        email: apiError.status === 401 ? 'Email address or password is incorrect' : apiError.message,
+      setError('email', {
+        type: 'server',
+        message: apiError.status === 401 ? 'Email address or password is incorrect' : apiError.message,
       })
       setFocusKey((key) => key + 1)
-    } finally {
-      setBusy(false)
     }
   }
 
   const summary: SummaryError[] = []
-  if (errors.email) summary.push({ inputId: 'email', text: errors.email })
-  if (errors.password) summary.push({ inputId: 'password', text: errors.password })
+  if (errors.email?.message) summary.push({ inputId: 'email', text: errors.email.message })
+  if (errors.password?.message) summary.push({ inputId: 'password', text: errors.password.message })
 
   return (
     <div className="max-w-xl">
       <ErrorSummary errors={summary} focusKey={focusKey} />
       <PageHeading>Sign in</PageHeading>
       <p className="mb-6">Sign in with your NHS email address to request clinical space or review requests.</p>
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={handleSubmit(signIn, () => setFocusKey((key) => key + 1))} noValidate>
         <TextInput
           id="email"
           label="Email address"
           type="email"
           autoComplete="email"
           spellCheck={false}
-          value={email}
-          error={errors.email}
-          onChange={(event) => setEmail(event.target.value)}
+          error={errors.email?.message}
+          {...register('email')}
         />
         <TextInput
           id="password"
           label="Password"
           type="password"
           autoComplete="current-password"
-          width="max-w-sm"
-          value={password}
-          error={errors.password}
-          onChange={(event) => setPassword(event.target.value)}
+          error={errors.password?.message}
+          {...register('password')}
         />
-        <Button type="submit" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
+        <Button type="submit" disabled={isSubmitting}>
+          {isSubmitting ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>
     </div>

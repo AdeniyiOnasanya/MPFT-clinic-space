@@ -1,12 +1,19 @@
 import {
-    type FormEvent,
+    useEffect,
     useState,
 } from 'react';
 
 import {
+    Controller,
+    useForm,
+    useWatch,
+} from 'react-hook-form';
+import {
     Link,
     useNavigate,
 } from 'react-router';
+
+import { zodResolver } from '@hookform/resolvers/zod';
 
 import {
     api,
@@ -29,6 +36,7 @@ import { TextInput } from '../components/form/TextInput';
 import { YesNoRadios } from '../components/form/YesNoRadios';
 import { PageHeading } from '../components/PageHeading';
 import {
+    createRequestSchema,
     EMPTY_REQUEST,
     MAX_REQUIREMENTS_LENGTH,
     REQUEST_FIELDS,
@@ -36,7 +44,6 @@ import {
     type RequestFormValues,
     SERVER_FIELD_MAP,
     toRequestBody,
-    validateRequest,
 } from '../lib/requestForm';
 import { useAsync } from '../lib/useAsync';
 
@@ -47,67 +54,75 @@ function SectionHeading({ children }: { children: string }) {
 export function NewRequestPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const [values, setValues] = useState<RequestFormValues>(EMPTY_REQUEST)
-  // Errors are only shown after the first attempt to submit. This holds the time of
-  // the latest attempt, which the "start must be in the future" rule is checked against.
-  const [checkedAt, setCheckedAt] = useState<Date | null>(null)
-  const [serverErrors, setServerErrors] = useState<RequestErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [focusKey, setFocusKey] = useState(0)
-  const [saving, setSaving] = useState(false)
+
+  const { register, control, handleSubmit, setValue, setError, trigger, subscribe, formState } = useForm<RequestFormValues>({
+    defaultValues: EMPTY_REQUEST,
+    // A new schema is made for each check, so the past-date rules use the current time.
+    resolver: (values, context, options) => zodResolver(createRequestSchema(new Date()))(values, context, options),
+    // The error summary takes focus instead of the first invalid field.
+    shouldFocusError: false,
+  })
+
+  // After the first attempt to submit, check the whole form again on every change, so each
+  // message disappears as soon as its answer is fixed. The whole form is checked because
+  // the date messages depend on several boxes at once.
+  const { isSubmitted } = formState
+  useEffect(() => {
+    if (!isSubmitted) return
+    // subscribe() returns the function that stops listening, which React calls on clean-up.
+    return subscribe({ formState: { values: true }, callback: () => void trigger() })
+  }, [isSubmitted, subscribe, trigger])
+
+  // The values the page itself needs to react to.
+  const regionId = useWatch({ control, name: 'regionId' })
+  const siteId = useWatch({ control, name: 'siteId' })
+  const additionalRequirements = useWatch({ control, name: 'additionalRequirements' })
 
   // Each list reloads when its parent selection changes.
   const regions = useAsync(() => api.regions(), [])
-  const sites = useAsync(() => (values.regionId ? api.sites(values.regionId) : Promise.resolve([])), [values.regionId])
-  const buildings = useAsync(
-    () => (values.siteId ? api.buildings(values.siteId) : Promise.resolve([])),
-    [values.siteId],
-  )
+  const sites = useAsync(() => (regionId ? api.sites(regionId) : Promise.resolve([])), [regionId])
+  const buildings = useAsync(() => (siteId ? api.buildings(siteId) : Promise.resolve([])), [siteId])
 
-  function change(patch: Partial<RequestFormValues>) {
-    setValues((current) => ({ ...current, ...patch }))
-    setServerErrors({})
+  // One message per field, including "start" and "end", which each cover four boxes.
+  const fieldErrors = formState.errors as Record<string, { message?: string } | undefined>
+  const errors: RequestErrors = {}
+  for (const { field } of REQUEST_FIELDS) {
+    const message = fieldErrors[field]?.message
+    if (message) errors[field] = message
   }
-
-  const errors: RequestErrors = { ...serverErrors, ...(checkedAt ? validateRequest(values, checkedAt) : {}) }
   const summary = REQUEST_FIELDS.filter(({ field }) => errors[field]).map(({ field, inputId }) => ({
     inputId,
     text: errors[field]!,
   }))
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    const now = new Date()
-    setCheckedAt(now)
+  async function submit(values: RequestFormValues) {
     setFormError(null)
-    setFocusKey((key) => key + 1)
-    if (Object.keys(validateRequest(values, now)).length > 0) return
-
-    setSaving(true)
     try {
       const created = await api.createRequest(toRequestBody(values))
       navigate(`/requests/${created.id}`, { state: { justSubmitted: true } })
     } catch (error) {
       const apiError = toApiError(error)
       // Show any rule the server enforced that the browser did not catch next to its field.
-      const mapped: RequestErrors = {}
+      let shown = 0
       for (const [serverField, messages] of Object.entries(apiError.fieldErrors)) {
         const field = SERVER_FIELD_MAP[serverField]
-        if (field && messages.length > 0) mapped[field] = messages[0]
+        if (field && messages.length > 0) {
+          setError(field as keyof RequestFormValues, { type: 'server', message: messages[0] })
+          shown++
+        }
       }
-      if (apiError.status === 400 && Object.keys(mapped).length > 0) setServerErrors(mapped)
-      else setFormError(apiError.message)
+      if (apiError.status !== 400 || shown === 0) setFormError(apiError.message)
       setFocusKey((key) => key + 1)
-    } finally {
-      setSaving(false)
     }
   }
 
   const toOptions = (items: { id: number; name: string }[] | null) =>
     (items ?? []).map((item) => ({ value: String(item.id), label: item.name }))
-  const remaining = MAX_REQUIREMENTS_LENGTH - values.additionalRequirements.length
-  const selectedRegion = regions.data?.find((region) => String(region.id) === values.regionId)
-  const selectedSite = sites.data?.find((site) => String(site.id) === values.siteId)
+  const remaining = MAX_REQUIREMENTS_LENGTH - additionalRequirements.length
+  const selectedRegion = regions.data?.find((region) => String(region.id) === regionId)
+  const selectedSite = sites.data?.find((site) => String(site.id) === siteId)
 
   return (
     <div className="max-w-2xl">
@@ -121,7 +136,7 @@ export function NewRequestPage() {
         their decision.
       </p>
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={handleSubmit(submit, () => setFocusKey((key) => key + 1))} noValidate>
         <SectionHeading>Your details</SectionHeading>
         <dl className="mb-6">
           <div className="border-b border-nhs-border py-3 sm:grid sm:grid-cols-3 sm:gap-4">
@@ -140,18 +155,16 @@ export function NewRequestPage() {
           label="Cost code"
           hint="For example, CC-48213"
           width="max-w-xs"
-          value={values.costCode}
           error={errors.costCode}
-          onChange={(event) => change({ costCode: event.target.value })}
+          {...register('costCode')}
         />
         <TextInput
           id="budgetHolderName"
           label="Budget holder name"
           width="max-w-md"
           autoComplete="off"
-          value={values.budgetHolderName}
           error={errors.budgetHolderName}
-          onChange={(event) => change({ budgetHolderName: event.target.value })}
+          {...register('budgetHolderName')}
         />
         <TextInput
           id="budgetHolderEmail"
@@ -159,9 +172,8 @@ export function NewRequestPage() {
           type="email"
           spellCheck={false}
           autoComplete="off"
-          value={values.budgetHolderEmail}
           error={errors.budgetHolderEmail}
-          onChange={(event) => change({ budgetHolderEmail: event.target.value })}
+          {...register('budgetHolderEmail')}
         />
 
         <SectionHeading>Location</SectionHeading>
@@ -171,9 +183,14 @@ export function NewRequestPage() {
           hint="Choose a region to see its sites"
           placeholder="Choose a region"
           options={toOptions(regions.data)}
-          value={values.regionId}
           error={errors.regionId}
-          onChange={(event) => change({ regionId: event.target.value, siteId: '', buildingId: '' })}
+          // Choosing a different region clears the site and building chosen under the old one.
+          {...register('regionId', {
+            onChange: () => {
+              setValue('siteId', '')
+              setValue('buildingId', '')
+            },
+          })}
         />
         <SelectInput
           id="siteId"
@@ -181,10 +198,9 @@ export function NewRequestPage() {
           hint={selectedRegion ? `Sites in ${selectedRegion.name}` : 'Choose a region first'}
           placeholder="Choose a site"
           options={toOptions(sites.data)}
-          disabled={!values.regionId}
-          value={values.siteId}
+          disabled={!regionId}
           error={errors.siteId}
-          onChange={(event) => change({ siteId: event.target.value, buildingId: '' })}
+          {...register('siteId', { onChange: () => setValue('buildingId', '') })}
         />
         <SelectInput
           id="buildingId"
@@ -192,42 +208,51 @@ export function NewRequestPage() {
           hint={selectedSite ? `Buildings at ${selectedSite.name}` : 'Choose a site first'}
           placeholder="Choose a building"
           options={toOptions(buildings.data)}
-          disabled={!values.siteId}
-          value={values.buildingId}
+          disabled={!siteId}
           error={errors.buildingId}
-          onChange={(event) => change({ buildingId: event.target.value })}
+          {...register('buildingId')}
         />
 
         <SectionHeading>Date and time</SectionHeading>
         <DateTimeFields
           prefix="start"
           legend="Requested start date and time"
-          values={values}
+          control={control}
           error={errors.start}
-          onChange={change}
         />
         <DateTimeFields
           prefix="end"
           legend="Requested end date and time"
-          values={values}
+          control={control}
           error={errors.end}
-          onChange={change}
         />
 
         <SectionHeading>Additional requirements</SectionHeading>
-        <YesNoRadios
+        <Controller
+          control={control}
           name="sink"
-          legend="Do you need a sink?"
-          value={values.sink}
-          error={errors.sink}
-          onChange={(sink) => change({ sink })}
+          render={({ field }) => (
+            <YesNoRadios
+              name="sink"
+              legend="Do you need a sink?"
+              value={field.value}
+              error={errors.sink}
+              onChange={field.onChange}
+            />
+          )}
         />
-        <YesNoRadios
+        <Controller
+          control={control}
           name="couch"
-          legend="Do you need a clinical couch?"
-          value={values.couch}
-          error={errors.couch}
-          onChange={(couch) => change({ couch })}
+          render={({ field }) => (
+            <YesNoRadios
+              name="couch"
+              legend="Do you need a clinical couch?"
+              value={field.value}
+              error={errors.couch}
+              onChange={field.onChange}
+            />
+          )}
         />
         <FormGroup error={errors.additionalRequirements}>
           <label htmlFor="additionalRequirements" className="mb-1 block font-bold">
@@ -239,12 +264,10 @@ export function NewRequestPage() {
           )}
           <textarea
             id="additionalRequirements"
-            name="additionalRequirements"
             rows={5}
             className={controlClass(Boolean(errors.additionalRequirements), 'max-w-none')}
             aria-describedby={`${describedBy('additionalRequirements', 'hint', errors.additionalRequirements)} additionalRequirements-count`}
-            value={values.additionalRequirements}
-            onChange={(event) => change({ additionalRequirements: event.target.value })}
+            {...register('additionalRequirements')}
           />
           <span
             id="additionalRequirements-count"
@@ -273,19 +296,17 @@ export function NewRequestPage() {
             <input
               type="checkbox"
               id="termsAccepted"
-              name="termsAccepted"
               className="size-6 accent-nhs-text"
               aria-describedby={describedBy('termsAccepted', undefined, errors.termsAccepted)}
-              checked={values.termsAccepted}
-              onChange={(event) => change({ termsAccepted: event.target.checked })}
+              {...register('termsAccepted')}
             />
             I accept the terms and conditions
           </label>
         </FormGroup>
 
         <div className="mt-8 flex flex-wrap items-center gap-6">
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Submitting…' : 'Submit request'}
+          <Button type="submit" disabled={formState.isSubmitting}>
+            {formState.isSubmitting ? 'Submitting…' : 'Submit request'}
           </Button>
           <Link to="/requests">Cancel</Link>
         </div>

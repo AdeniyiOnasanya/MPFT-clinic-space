@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes } from 'react';
+import type { ComponentProps } from 'react';
 
 import { FieldError } from './FieldError';
 import {
@@ -8,7 +8,7 @@ import {
 import { FormGroup } from './FormGroup';
 import { Hint } from './Hint';
 
-interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {
+interface TextInputProps extends Omit<ComponentProps<'input'>, 'id'> {
   id: string
   label: string
   hint?: string

@@ -1,4 +1,4 @@
-import type { SelectHTMLAttributes } from 'react';
+import type { ComponentProps } from 'react';
 
 import { FieldError } from './FieldError';
 import {
@@ -8,7 +8,8 @@ import {
 import { FormGroup } from './FormGroup';
 import { Hint } from './Hint';
 
-interface SelectInputProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'id'> {
+// ComponentProps includes `ref`, which React Hook Form's register() supplies.
+interface SelectInputProps extends Omit<ComponentProps<'select'>, 'id'> {
   id: string
   label: string
   hint?: string

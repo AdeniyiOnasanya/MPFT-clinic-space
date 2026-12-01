@@ -67,22 +67,52 @@ describe('validateRequest', () => {
     )
   })
 
-  it('rejects a date that does not exist', () => {
+  it('explains exactly which part of a date is wrong', () => {
+    const start = (patch: Partial<RequestFormValues>) => validateRequest({ ...VALID, ...patch }, NOW).start
+
+    expect(start({ startDay: '' })).toBe('Requested start date must include a day')
+    expect(start({ startDay: '', startYear: '' })).toBe('Requested start date must include a day and year')
+    expect(start({ startMonth: '20' })).toBe('Requested start month must be between 1 and 12')
+    expect(start({ startDay: '45' })).toBe('Requested start day must be between 1 and 31')
+    expect(start({ startYear: '26' })).toBe('Requested start year must have 4 numbers, for example 2026')
+    expect(start({ startTime: '' })).toBe('Select a requested start time')
+    expect(start({ startDay: 'ab' })).toBe('Requested start date must only include numbers')
+  })
+
+  it('rejects a date that does not exist and says why', () => {
     const errors = validateRequest({ ...VALID, startDay: '31', startMonth: '2', startYear: '2027' }, NOW)
 
-    expect(errors.start).toBe('Requested start date must be a real date')
+    expect(errors.start).toBe('Requested start date must be a real date. February 2027 does not have 31 days')
   })
 
-  it('rejects a start in the past', () => {
+  it('rejects a date too far ahead', () => {
+    const errors = validateRequest({ ...VALID, startYear: '2030', endYear: '2030' }, NOW)
+
+    expect(errors.start).toBe('Requested start date must be within the next 2 years')
+  })
+
+  it('rejects a start date in the past', () => {
+    const errors = validateRequest({ ...VALID, startDay: '2', startMonth: '2', startYear: '2025' }, NOW)
+
+    expect(errors.start).toBe('Requested start date is in the past. Enter today or a later date')
+  })
+
+  it('rejects a start time that has already passed today', () => {
     const errors = validateRequest({ ...VALID, startDay: '30', startMonth: '11', startTime: '09:00' }, NOW)
 
-    expect(errors.start).toBe('Requested start date and time must be in the future')
+    expect(errors.start).toBe('Requested start time has already passed today. Select a later time or a later date')
   })
 
-  it('rejects an end that is not after the start', () => {
+  it('rejects an end time that is not after the start time on the same day', () => {
     const errors = validateRequest({ ...VALID, endTime: '08:00' }, NOW)
 
-    expect(errors).toEqual({ end: 'Requested end date and time must be after the start date and time' })
+    expect(errors).toEqual({ end: 'Requested end time must be after the start time' })
+  })
+
+  it('rejects an end date before the start date', () => {
+    const errors = validateRequest({ ...VALID, endDay: '13' }, NOW)
+
+    expect(errors).toEqual({ end: 'Requested end date must be the same as or after the start date' })
   })
 
   it('rejects additional requirements over 500 characters', () => {
