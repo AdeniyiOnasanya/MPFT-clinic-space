@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using ClinicSpace.Api.Data;
 using ClinicSpace.Api.Domain;
+using ClinicSpace.Api.Features.Email;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -15,6 +16,34 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 // Shared services
 builder.Services.AddSingleton<IPasswordHasher<User>>(new PasswordHasher<User>());
 builder.Services.AddSingleton(TimeProvider.System);
+
+// Email: "Smtp" sends through an SMTP server, "File" writes each email to disk.
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
+if (string.Equals(builder.Configuration["Email:Mode"], "File", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IEmailSender, FileEmailSender>();
+}
+else
+{
+    builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
+}
+
+// Email settings come from the "Email" section of configuration and are checked
+// at start-up, so a missing setting stops the app with a clear message.
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection("Email"))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+// Email: "Smtp" sends through an SMTP server, "File" writes each email to disk.
+if (string.Equals(builder.Configuration["Email:Mode"], "File", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IEmailSender, FileEmailSender>();
+}
+else
+{
+    builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
+}
 
 // Authentication: an HttpOnly cookie. SameSite=Strict means the browser never
 // sends it on a request that starts from another site.
