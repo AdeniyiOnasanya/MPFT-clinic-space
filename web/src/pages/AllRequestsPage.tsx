@@ -26,7 +26,7 @@ const SORT_OPTIONS = [
 ]
 
 export function AllRequestsPage() {
-  // `draft` is what is in the filter controls; `applied` is what the list was last loaded with.
+
   const [draft, setDraft] = useState(NO_FILTERS)
   const [applied, setApplied] = useState(NO_FILTERS)
   const regions = useAsync(() => api.regions(), [])
