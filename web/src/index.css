@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+/* NHS Design System colours and type, exposed as Tailwind utilities
+   (for example bg-nhs-blue, text-nhs-secondary, border-nhs-border). */
+@theme {
+  --color-nhs-blue: #005eb8;
+  --color-nhs-blue-dark: #003087;
+  --color-nhs-green: #007f3b;
+  --color-nhs-green-dark: #00662f;
+  --color-nhs-red: #d5281b;
+  --color-nhs-yellow: #ffeb3b;
+  --color-nhs-text: #212b32;
+  --color-nhs-secondary: #4c6272;
+  --color-nhs-page: #f0f4f5;
+  --color-nhs-border: #d8dde0;
+  --font-sans: "Frutiger W01", Arial, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-nhs-page font-sans text-base leading-normal text-nhs-text sm:text-[19px];
+  }
+
+  a {
+    @apply text-nhs-blue underline underline-offset-2 hover:text-nhs-blue-dark hover:decoration-2;
+  }
+
+  /* NHS focus style: yellow highlight with a dark edge, visible on any background. */
+  a:focus-visible {
+    @apply bg-nhs-yellow text-nhs-text no-underline outline-none;
+    box-shadow: 0 4px 0 var(--color-nhs-text);
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 4px solid var(--color-nhs-yellow);
+    outline-offset: 0;
+    box-shadow: inset 0 0 0 2px var(--color-nhs-text);
+  }
+}
