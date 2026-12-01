@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ClinicSpace.Api/ClinicSpace.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ClinicSpace.Api.Tests/ClinicSpace.Api.Tests.csproj" />
+  </Folder>
+</Solution>
